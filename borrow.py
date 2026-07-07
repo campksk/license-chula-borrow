@@ -93,6 +93,21 @@ def save_state(state):
         print(f"!!! ⚠️ Could not save state file: {e}")
 
 
+def kill_orphaned_drivers():
+    """Kill any lingering chromedriver/chrome processes left from a previous crash."""
+    system_name = platform.system()
+    try:
+        if system_name == "Windows":
+            os.system("taskkill /f /im chromedriver.exe >nul 2>&1")
+            os.system("taskkill /f /im chrome.exe >nul 2>&1")
+        else:
+            os.system("pkill -f chromedriver 2>/dev/null")
+            os.system("pkill -f chromium 2>/dev/null")
+        time.sleep(1)
+    except Exception:
+        pass
+
+
 def get_driver():
     system_name = platform.system()
     print(f">>> 🖥️ OS System: {system_name}")
@@ -102,7 +117,6 @@ def get_driver():
         print(">>> 🛠️  DEV mode: Chrome window will be visible")
     else:
         chrome_options.add_argument("--headless")
-    # chrome_options.add_argument("--start-maximized")
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
     chrome_options.add_argument("--disable-gpu")
@@ -111,17 +125,25 @@ def get_driver():
     user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     chrome_options.add_argument(f"user-agent={user_agent}")
 
-    service = None
+    MAX_RETRIES = 3
+    for attempt in range(1, MAX_RETRIES + 1):
+        try:
+            if system_name == "Windows":
+                from webdriver_manager.chrome import ChromeDriverManager
+                service = Service(ChromeDriverManager().install())
+            else:
+                chrome_options.binary_location = "/usr/bin/chromium-browser"
+                service = Service("/usr/bin/chromedriver")
 
-    if system_name == "Windows":
-        from webdriver_manager.chrome import ChromeDriverManager
-        service = Service(ChromeDriverManager().install())
-
-    else:
-        chrome_options.binary_location = "/usr/bin/chromium-browser"
-        service = Service("/usr/bin/chromedriver")
-
-    return webdriver.Chrome(service=service, options=chrome_options)
+            driver = webdriver.Chrome(service=service, options=chrome_options)
+            return driver
+        except Exception as e:
+            print(f"!!! ⚠️ Driver start failed (attempt {attempt}/{MAX_RETRIES}): {e}")
+            kill_orphaned_drivers()
+            if attempt < MAX_RETRIES:
+                time.sleep(3)
+            else:
+                raise
 
 
 def login(driver, wait):
@@ -189,6 +211,7 @@ def run_renewal_pass(due_items):
     driver = None
     pass_results = {}
     try:
+        kill_orphaned_drivers()
         driver = get_driver()
         wait = WebDriverWait(driver, 20)
         login(driver, wait)
