@@ -132,7 +132,7 @@ def get_driver():
                 from webdriver_manager.chrome import ChromeDriverManager
                 service = Service(ChromeDriverManager().install())
             else:
-                chrome_options.binary_location = "/usr/bin/chromium-browser"
+                chrome_options.binary_location = "/usr/bin/chromium"
                 service = Service("/usr/bin/chromedriver")
 
             driver = webdriver.Chrome(service=service, options=chrome_options)
