@@ -16,16 +16,10 @@ from selenium.webdriver.support import expected_conditions as EC
 base_dir = os.path.dirname(os.path.abspath(__file__))
 env_file_path = os.path.join(base_dir, ".env")
 STATE_FILE = os.path.join(base_dir, "renew_state.json")
-CHROME_PROFILE_DIR = os.getenv(
-    "CHROME_PROFILE_DIR",
-    os.path.join(os.path.expanduser("~"), ".license-chula-borrow", "chrome_profile"),
-)
-AUTH_WAIT_SECONDS = int(os.getenv("AUTH_WAIT_SECONDS", "600"))
 
-# --dev = show the Chrome window (non-headless) for visual debugging.
+# --dev = leave the visible Chrome window open after a one-shot run.
 # --loop / RUN_FOREVER=1 = keep running and auto-renew (see run_forever()).
 DEV_MODE = "--dev" in sys.argv
-RUN_FOREVER = "--loop" in sys.argv or os.getenv("RUN_FOREVER", "").lower() in ("1", "true", "yes")
 
 if os.path.exists(env_file_path):
     print(f">>> 📂 Found .env file")
@@ -38,8 +32,17 @@ LOGIN_URL = "https://licenseportal.it.chula.ac.th"
 BORROW_URL = "https://licenseportal.it.chula.ac.th/Home/Borrow"
 SUCCESS_URL = "https://licenseportal.it.chula.ac.th/Home/Index?code=Success&msg=%E0%B8%9A%E0%B8%B1%E0%B8%99%E0%B8%97%E0%B8%B6%E0%B8%81%E0%B8%82%E0%B9%89%E0%B8%AD%E0%B8%A1%E0%B8%B9%E0%B8%A5%E0%B8%AA%E0%B8%B3%E0%B9%80%E0%B8%A3%E0%B9%87%E0%B8%88"
 
-USERNAME = os.getenv("USERNAME")
-PASSWORD = os.getenv("PASSWORD")
+_profile_dir = os.getenv("CHROME_PROFILE_DIR")
+if _profile_dir:
+    CHROME_PROFILE_DIR = os.path.abspath(
+        _profile_dir if os.path.isabs(_profile_dir) else os.path.join(base_dir, _profile_dir)
+    )
+else:
+    CHROME_PROFILE_DIR = os.path.join(
+        os.path.expanduser("~"), ".license-chula-borrow", "chrome_profile"
+    )
+AUTH_WAIT_SECONDS = int(os.getenv("AUTH_WAIT_SECONDS", "600"))
+RUN_FOREVER = "--loop" in sys.argv or os.getenv("RUN_FOREVER", "").lower() in ("1", "true", "yes")
 
 # ---- Software list & per-item duration -------------------------------------
 # Support multiple software IDs, each with its own duration:
@@ -98,16 +101,6 @@ def save_state(state):
         print(f"!!! ⚠️ Could not save state file: {e}")
 
 
-def kill_orphaned_drivers():
-    """Do not kill system-wide browser processes.
-
-    Selenium's Service owns the ChromeDriver process it starts and stops it
-    when the controlled WebDriver session is closed. A global process-name
-    kill could interrupt another application or browser automation session.
-    """
-    return
-
-
 def get_driver():
     system_name = platform.system()
     print(f">>> 🖥️ OS System: {system_name}")
@@ -140,7 +133,6 @@ def get_driver():
             return driver
         except Exception as e:
             print(f"!!! ⚠️ Driver start failed (attempt {attempt}/{MAX_RETRIES}): {e}")
-            kill_orphaned_drivers()
             if attempt < MAX_RETRIES:
                 time.sleep(3)
             else:
@@ -159,8 +151,6 @@ def login(driver, wait):
     print(">>> Choose Stay signed in? manually when prompted.")
 
     driver.get(BORROW_URL)
-    deadline = time.monotonic() + AUTH_WAIT_SECONDS
-
     try:
         wait.until(lambda d: len(d.find_elements(By.ID, "ProgramLicenseID")) > 0)
     except Exception as exc:
@@ -227,7 +217,6 @@ def run_renewal_pass(due_items):
     driver = None
     pass_results = {}
     try:
-        kill_orphaned_drivers()
         driver = get_driver()
         wait = WebDriverWait(driver, AUTH_WAIT_SECONDS)
         login(driver, wait)
@@ -257,7 +246,7 @@ def run_renewal_pass(due_items):
             pass_results.setdefault(software_id, False)
 
     finally:
-        if driver and not DEV_MODE:
+        if driver and (RUN_FOREVER or not DEV_MODE):
             # Close only this WebDriver session; the persistent profile keeps the SSO cookies.
             driver.quit()
             print(">>> 👋 Closed browser; Microsoft session profile preserved")
