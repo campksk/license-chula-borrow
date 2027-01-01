@@ -43,6 +43,8 @@ else:
     )
 AUTH_WAIT_SECONDS = int(os.getenv("AUTH_WAIT_SECONDS", "600"))
 RUN_FOREVER = "--loop" in sys.argv or os.getenv("RUN_FOREVER", "").lower() in ("1", "true", "yes")
+USERNAME = os.getenv("USERNAME")
+PASSWORD = os.getenv("PASSWORD")
 
 # ---- Software list & per-item duration -------------------------------------
 # Support multiple software IDs, each with its own duration:
