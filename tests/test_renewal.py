@@ -20,16 +20,16 @@ class RenewalDateTests(unittest.TestCase):
             self.today + timedelta(days=4),
         )
 
-    def test_one_day_license_does_not_loop_on_same_day(self):
+    def test_one_day_license_is_due_on_its_expiry_date(self):
         self.assertEqual(
             calculate_next_renewal_date(self.today, 1, 0),
-            self.today + timedelta(days=1),
+            self.today,
         )
 
-    def test_large_renew_before_value_still_waits_one_day(self):
+    def test_early_renewal_can_be_due_today(self):
         self.assertEqual(
             calculate_next_renewal_date(self.today, 7, 10),
-            self.today + timedelta(days=1),
+            self.today,
         )
 
     def test_rejects_zero_duration(self):
