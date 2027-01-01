@@ -16,6 +16,11 @@ from selenium.webdriver.support import expected_conditions as EC
 base_dir = os.path.dirname(os.path.abspath(__file__))
 env_file_path = os.path.join(base_dir, ".env")
 STATE_FILE = os.path.join(base_dir, "renew_state.json")
+CHROME_PROFILE_DIR = os.getenv(
+    "CHROME_PROFILE_DIR",
+    os.path.join(os.path.expanduser("~"), ".license-chula-borrow", "chrome_profile"),
+)
+AUTH_WAIT_SECONDS = int(os.getenv("AUTH_WAIT_SECONDS", "600"))
 
 # --dev = show the Chrome window (non-headless) for visual debugging.
 # --loop / RUN_FOREVER=1 = keep running and auto-renew (see run_forever()).
@@ -99,10 +104,8 @@ def kill_orphaned_drivers():
     try:
         if system_name == "Windows":
             os.system("taskkill /f /im chromedriver.exe >nul 2>&1")
-            os.system("taskkill /f /im chrome.exe >nul 2>&1")
         else:
             os.system("pkill -f chromedriver 2>/dev/null")
-            os.system("pkill -f chromium 2>/dev/null")
         time.sleep(1)
     except Exception:
         pass
@@ -113,14 +116,15 @@ def get_driver():
     print(f">>> 🖥️ OS System: {system_name}")
 
     chrome_options = Options()
-    if DEV_MODE:
-        print(">>> 🛠️  DEV mode: Chrome window will be visible")
-    else:
-        chrome_options.add_argument("--headless")
+    print(">>> 🌐 Chrome will run visibly for Microsoft SSO")
+
+    os.makedirs(CHROME_PROFILE_DIR, exist_ok=True)
+    chrome_options.add_argument(f"--user-data-dir={os.path.abspath(CHROME_PROFILE_DIR)}")
+    chrome_options.add_argument("--profile-directory=Default")
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
     chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--window-size=1280,720")
+    chrome_options.add_argument("--window-size=1280,900")
 
     user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     chrome_options.add_argument(f"user-agent={user_agent}")
@@ -147,14 +151,29 @@ def get_driver():
 
 
 def login(driver, wait):
-    print(">>> 🔐 Logging in...")
-    driver.get(LOGIN_URL)
-    wait.until(EC.presence_of_element_located((By.ID, "UserName")))
-    driver.find_element(By.ID, "UserName").send_keys(USERNAME)
-    driver.find_element(By.ID, "Password").send_keys(PASSWORD)
-    driver.find_element(By.XPATH, "//button[@type='submit']").click()
-    wait.until(EC.presence_of_element_located((By.CLASS_NAME, "loading")))
-    print("    -> Login success")
+    """Sign in through Microsoft SSO with a visible, persistent Chrome profile.
+
+    The user completes password, MFA, and the Stay signed in prompt manually.
+    Authentication is considered complete only when the protected Borrow form
+    is available.
+    """
+    print(">>> 🔐 Opening License Portal / Microsoft SSO...")
+    print(">>> 👤 Complete Microsoft sign-in in the Chrome window.")
+    print(">>> Choose Stay signed in? manually when prompted.")
+
+    driver.get(BORROW_URL)
+    deadline = time.monotonic() + AUTH_WAIT_SECONDS
+
+    try:
+        wait.until(lambda d: len(d.find_elements(By.ID, "ProgramLicenseID")) > 0)
+    except Exception as exc:
+        raise TimeoutError(
+            "Microsoft SSO was not completed or the Borrow page did not become "
+            f"available within {AUTH_WAIT_SECONDS} seconds. Current URL: "
+            f"{driver.current_url}"
+        ) from exc
+
+    print("    -> Microsoft SSO success; Borrow page is ready")
 
 
 def borrow_software(driver, wait, software_id, duration_day):
@@ -241,11 +260,10 @@ def run_renewal_pass(due_items):
             pass_results.setdefault(software_id, False)
 
     finally:
-        if driver and not DEV_MODE:
+        if driver and not RUN_FOREVER:
+            # Keep the persistent profile, but close this controlled browser process.
             driver.quit()
-            print(">>> 👋 Closed browser")
-        elif driver:
-            print(">>> 🛠️  DEV mode: leaving browser window open for inspection")
+            print(">>> 👋 Closed browser; Microsoft session profile preserved")
 
     return pass_results
 
