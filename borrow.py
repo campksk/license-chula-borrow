@@ -173,6 +173,10 @@ def login(driver, wait):
     print(">>> 🔐 Portal sign-in submitted; waiting for Microsoft SSO...")
 
     def visible_microsoft_password(d):
+        current_url = d.current_url.lower()
+        if "microsoft" not in current_url and "live.com" not in current_url:
+            return False
+
         for locator in (
             (By.ID, "i0118"),
             (By.NAME, "passwd"),
