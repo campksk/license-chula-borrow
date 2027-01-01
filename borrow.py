@@ -142,11 +142,11 @@ def get_driver():
 
 
 def login(driver, wait):
-    """Submit the portal's existing login form, then wait for Microsoft SSO.
+    """Submit the original portal login, then handle the Microsoft password step.
 
-    Portal credentials remain in .env and are submitted to the original
-    License Portal login page. Microsoft password, MFA, and the Stay signed
-    in choice are completed manually in the visible browser.
+    The existing portal username/password remain in .env. The same PASSWORD
+    value is also entered on Microsoft's password prompt when it appears.
+    MFA and the Stay signed in choice remain manual.
     """
     if not USERNAME or not PASSWORD:
         raise RuntimeError(
@@ -170,12 +170,58 @@ def login(driver, wait):
     password_input.send_keys(PASSWORD)
     driver.find_element(By.XPATH, "//button[@type='submit']").click()
 
-    print(">>> 🔐 Portal sign-in submitted; Microsoft SSO may open next.")
-    print(">>> 👤 Complete Microsoft password / MFA in the Chrome window.")
-    print(">>> Choose Stay signed in? manually when prompted.")
+    print(">>> 🔐 Portal sign-in submitted; waiting for Microsoft SSO...")
+
+    def visible_microsoft_password(d):
+        for locator in (
+            (By.ID, "i0118"),
+            (By.NAME, "passwd"),
+            (By.CSS_SELECTOR, "input[type='password']"),
+        ):
+            for element in d.find_elements(*locator):
+                try:
+                    if element.is_displayed() and element.is_enabled():
+                        return element
+                except Exception:
+                    continue
+        return False
+
+    def returned_to_portal(d):
+        return d.current_url.lower().startswith(LOGIN_URL.lower())
 
     try:
-        wait.until(lambda d: LOGIN_URL.lower() in d.current_url.lower())
+        sso_step = wait.until(
+            lambda d: visible_microsoft_password(d) or returned_to_portal(d)
+        )
+
+        if sso_step is not True:
+            print(">>> 🔐 Microsoft password prompt detected; using PASSWORD from .env.")
+            sso_step.clear()
+            sso_step.send_keys(PASSWORD)
+
+            def visible_microsoft_submit(d):
+                for locator in (
+                    (By.ID, "idSIButton9"),
+                    (By.CSS_SELECTOR, "input[type='submit']"),
+                    (By.CSS_SELECTOR, "button[type='submit']"),
+                ):
+                    for element in d.find_elements(*locator):
+                        try:
+                            if element.is_displayed() and element.is_enabled():
+                                return element
+                        except Exception:
+                            continue
+                return False
+
+            microsoft_submit = WebDriverWait(driver, 20).until(
+                visible_microsoft_submit
+            )
+            microsoft_submit.click()
+
+        print(">>> 👤 Complete any Microsoft MFA / verification in the Chrome window.")
+        print(">>> Choose Stay signed in? manually when prompted.")
+
+        wait.until(returned_to_portal)
         driver.get(BORROW_URL)
         wait.until(
             EC.presence_of_element_located((By.ID, "ProgramLicenseID"))
@@ -188,7 +234,6 @@ def login(driver, wait):
         ) from exc
 
     print("    -> Portal login and Microsoft SSO success; Borrow page is ready")
-
 
 def borrow_software(driver, wait, software_id, duration_day):
     """Borrow (or extend) a single software license for duration_day days. Returns True on success."""
