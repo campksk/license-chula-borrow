@@ -4,8 +4,10 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import time
+from pathlib import Path
 from typing import Optional, Sequence
 
 from .config import Settings
@@ -67,6 +69,98 @@ def major_version(version_text: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
+def _socket_accepts_unix_connection(socket_path: Path) -> bool:
+    """Return whether a local display socket accepts a connection."""
+    client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    client.settimeout(0.5)
+    try:
+        client.connect(str(socket_path))
+        return True
+    except OSError:
+        return False
+    finally:
+        client.close()
+
+
+def _x11_display_available(display: Optional[str]) -> bool:
+    """Check that the configured X11 display is reachable, not merely named."""
+    if not display:
+        return False
+
+    xdpyinfo = shutil.which("xdpyinfo")
+    if xdpyinfo:
+        try:
+            result = subprocess.run(
+                [xdpyinfo, "-display", display],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+                check=False,
+            )
+            return result.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+    # Fall back to checking the standard local X11 socket when x11-utils is
+    # not installed. This detects the common stale DISPLAY=:0 case.
+    local_match = re.fullmatch(r"(?:unix)?:(\d+)(?:\.\d+)?", display)
+    if local_match:
+        socket_path = Path("/tmp/.X11-unix") / ("X" + local_match.group(1))
+        return _socket_accepts_unix_connection(socket_path)
+
+    # Support TCP-forwarded X11 displays such as localhost:10.0.
+    tcp_match = re.fullmatch(r"([^:]+):(\d+)(?:\.\d+)?", display)
+    if tcp_match:
+        host = tcp_match.group(1)
+        port = 6000 + int(tcp_match.group(2))
+        try:
+            with socket.create_connection((host, port), timeout=0.5):
+                return True
+        except OSError:
+            return False
+
+    return False
+
+
+def _wayland_socket_path(
+    wayland_display: Optional[str],
+    runtime_dir: Optional[str],
+) -> Optional[Path]:
+    if not wayland_display:
+        return None
+
+    display_path = Path(wayland_display).expanduser()
+    if display_path.is_absolute():
+        return display_path
+    if not runtime_dir:
+        return None
+    return Path(runtime_dir).expanduser() / display_path
+
+
+def _wayland_display_available(
+    wayland_display: Optional[str],
+    runtime_dir: Optional[str],
+) -> bool:
+    socket_path = _wayland_socket_path(wayland_display, runtime_dir)
+    if socket_path is None:
+        return False
+    return _socket_accepts_unix_connection(socket_path)
+
+
+def _linux_display_backend() -> Optional[str]:
+    """Return a reachable Linux display backend, preferring X11."""
+    display = os.getenv("DISPLAY")
+    if _x11_display_available(display):
+        return "x11"
+
+    wayland_display = os.getenv("WAYLAND_DISPLAY")
+    runtime_dir = os.getenv("XDG_RUNTIME_DIR")
+    if _wayland_display_available(wayland_display, runtime_dir):
+        return "wayland"
+
+    return None
+
+
 def _headless_mode(settings: Settings, system_name: str) -> bool:
     if settings.chrome_headless == "yes":
         return True
@@ -74,7 +168,7 @@ def _headless_mode(settings: Settings, system_name: str) -> bool:
         return False
 
     if system_name == "Linux":
-        return not (os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
+        return _linux_display_backend() is None
     return False
 
 
@@ -86,16 +180,22 @@ def create_driver(settings: Settings):
 
     system_name = platform.system()
     machine = platform.machine()
+    display_backend = (
+        _linux_display_backend() if system_name == "Linux" else None
+    )
     headless = _headless_mode(settings, system_name)
     print(">>> OS: {} ({})".format(system_name, machine))
     print(">>> Chrome mode: {}".format("headless" if headless else "visible"))
 
-    if headless and system_name == "Linux" and not (
-        os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY")
-    ):
+    if system_name == "Linux" and not headless:
+        print(">>> Linux display backend: {}".format(display_backend or "forced by configuration"))
+
+    if headless and system_name == "Linux":
         print(
-            "!!! No graphical display detected. Interactive Microsoft MFA requires "
-            "a desktop / remote display session."
+            "!!! No usable graphical display detected. Interactive Microsoft MFA "
+            "requires a desktop / remote display session. Headless mode can continue "
+            "only when the saved browser profile already has a valid session or "
+            "the sign-in flow does not require interactive verification."
         )
 
     settings.chrome_profile_dir.mkdir(parents=True, exist_ok=True)
@@ -103,9 +203,12 @@ def create_driver(settings: Settings):
     options.add_argument("--user-data-dir={}".format(settings.chrome_profile_dir))
     options.add_argument("--profile-directory=Default")
     options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--disable-gpu")
     options.add_argument("--window-size=1280,900")
     if headless:
         options.add_argument("--headless")
+    elif system_name == "Linux" and display_backend == "wayland":
+        options.add_argument("--ozone-platform=wayland")
 
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         options.add_argument("--no-sandbox")

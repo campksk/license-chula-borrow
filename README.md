@@ -34,6 +34,6 @@ The renewal state is stored in renew_state.json. If that file is invalid, the pr
 
 The script first submits the original License Portal credentials, then enters the same password only on the exact HTTPS hostname login.microsoftonline.com. Complete MFA manually when prompted. The STAY_SIGNED_IN setting controls the Microsoft prompt.
 
-CHROME_HEADLESS=auto uses a visible browser when a Linux display is available and headless mode when it is not. Headless mode cannot support interactive MFA unless authentication is already satisfied by the saved browser profile.
+CHROME_HEADLESS=auto probes whether the Linux X11 / Wayland display socket is reachable; it does not rely only on DISPLAY environment variables. It uses a visible browser when a display is reachable and headless mode otherwise. Headless mode cannot support interactive MFA unless authentication is already satisfied by the saved browser profile. To complete MFA manually, use a working desktop or remote desktop session.
 
 The browser profile contains session cookies and must be treated as sensitive data. Do not copy it to other machines or share it.
