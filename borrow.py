@@ -99,16 +99,13 @@ def save_state(state):
 
 
 def kill_orphaned_drivers():
-    """Kill any lingering chromedriver/chrome processes left from a previous crash."""
-    system_name = platform.system()
-    try:
-        if system_name == "Windows":
-            os.system("taskkill /f /im chromedriver.exe >nul 2>&1")
-        else:
-            os.system("pkill -f chromedriver 2>/dev/null")
-        time.sleep(1)
-    except Exception:
-        pass
+    """Do not kill system-wide browser processes.
+
+    Selenium's Service owns the ChromeDriver process it starts and stops it
+    when the controlled WebDriver session is closed. A global process-name
+    kill could interrupt another application or browser automation session.
+    """
+    return
 
 
 def get_driver():
@@ -232,7 +229,7 @@ def run_renewal_pass(due_items):
     try:
         kill_orphaned_drivers()
         driver = get_driver()
-        wait = WebDriverWait(driver, 20)
+        wait = WebDriverWait(driver, AUTH_WAIT_SECONDS)
         login(driver, wait)
 
         for software_id, duration_day in due_items:
@@ -260,10 +257,12 @@ def run_renewal_pass(due_items):
             pass_results.setdefault(software_id, False)
 
     finally:
-        if driver and not RUN_FOREVER:
-            # Keep the persistent profile, but close this controlled browser process.
+        if driver and not DEV_MODE:
+            # Close only this WebDriver session; the persistent profile keeps the SSO cookies.
             driver.quit()
             print(">>> 👋 Closed browser; Microsoft session profile preserved")
+        elif driver:
+            print(">>> 🛠️  DEV mode: leaving browser window open for inspection")
 
     return pass_results
 
