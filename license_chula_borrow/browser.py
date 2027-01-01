@@ -103,6 +103,7 @@ def create_driver(settings: Settings):
     options.add_argument("--user-data-dir={}".format(settings.chrome_profile_dir))
     options.add_argument("--profile-directory=Default")
     options.add_argument("--disable-dev-shm-usage")
+    options.add_argument("--disable-gpu")
     options.add_argument("--window-size=1280,900")
     if headless:
         options.add_argument("--headless")
