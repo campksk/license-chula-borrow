@@ -1,2 +1,2 @@
-dotenv
-selenium
+python-dotenv>=1.0.1
+selenium>=4.11.0
