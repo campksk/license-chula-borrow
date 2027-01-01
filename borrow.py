@@ -199,7 +199,8 @@ def get_driver():
         if CHROME_BINARY:
             chrome_options.binary_location = CHROME_BINARY
         from webdriver_manager.chrome import ChromeDriverManager
-        service = Service(ChromeDriverManager().install(), log_output=service_log)
+        driver_binary = ChromeDriverManager().install()
+        service_args = []
     else:
         chrome_binary = _resolve_executable(
             CHROME_BINARY,
@@ -238,17 +239,19 @@ def get_driver():
                 "Install matching chromium and chromium-driver packages."
             )
 
-        service = Service(
-            driver_binary,
-            log_output=service_log,
-            service_args=["--verbose"],
-        )
+        service_args = ["--verbose"]
 
     MAX_RETRIES = 3
     for attempt in range(1, MAX_RETRIES + 1):
+        service = Service(
+            driver_binary,
+            log_output=service_log,
+            service_args=service_args,
+        )
         try:
             return webdriver.Chrome(service=service, options=chrome_options)
         except Exception as exc:
+            service.stop()
             print(f"!!! ⚠️ Driver start failed (attempt {attempt}/{MAX_RETRIES}): {exc}")
             if attempt < MAX_RETRIES:
                 time.sleep(3)
