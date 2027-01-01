@@ -42,7 +42,7 @@ else:
         os.path.expanduser("~"), ".license-chula-borrow", "chrome_profile"
     )
 AUTH_WAIT_SECONDS = int(os.getenv("AUTH_WAIT_SECONDS", "600"))
-STAY_SIGNED_IN = os.getenv("STAY_SIGNED_IN", "manual").strip().lower()
+STAY_SIGNED_IN = os.getenv("STAY_SIGNED_IN", "yes").strip().lower()
 if STAY_SIGNED_IN not in ("yes", "no", "manual"):
     raise ValueError("STAY_SIGNED_IN must be one of: yes, no, manual")
 RUN_FOREVER = "--loop" in sys.argv or os.getenv("RUN_FOREVER", "").lower() in ("1", "true", "yes")
@@ -149,7 +149,7 @@ def login(driver, wait):
 
     The existing portal username/password remain in .env. The same PASSWORD
     value is also entered on Microsoft's password prompt when it appears.
-    MFA and the Stay signed in choice remain manual.
+    MFA remains manual; the Stay signed in choice follows STAY_SIGNED_IN.
     """
     if not USERNAME or not PASSWORD:
         raise RuntimeError(
