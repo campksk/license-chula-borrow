@@ -33,6 +33,7 @@ def borrow_software(
     duration_day: int,
 ) -> bool:
     """Borrow one software license for an inclusive range of calendar dates."""
+    from selenium.common.exceptions import ElementClickInterceptedException
     from selenium.webdriver.common.by import By
     from selenium.webdriver.support import expected_conditions as EC
     from selenium.webdriver.support.ui import Select
@@ -73,14 +74,25 @@ def borrow_software(
             value,
         )
 
-    submit_button = wait.until(
-        EC.element_to_be_clickable((By.XPATH, "//button[@type='submit']"))
-    )
+    submit_locator = (By.XPATH, "//button[@type='submit']")
+    submit_button = wait.until(EC.element_to_be_clickable(submit_locator))
     driver.execute_script(
-        "arguments[0].scrollIntoView({block: 'center'});",
+        "arguments[0].scrollIntoView({block: 'center', inline: 'nearest'});",
         submit_button,
     )
-    submit_button.click()
+
+    try:
+        submit_button.click()
+    except ElementClickInterceptedException:
+        # The portal's responsive layout/date controls can leave a container
+        # over the submit button. Preserve the normal WebDriver click first,
+        # then use the same JavaScript fallback that the previous monolithic
+        # implementation used for this portal.
+        print(
+            "!!! Native submit click was intercepted; retrying with JavaScript click."
+        )
+        submit_button = wait.until(EC.presence_of_element_located(submit_locator))
+        driver.execute_script("arguments[0].click();", submit_button)
 
     wait.until(lambda current_driver: is_borrow_success_url(current_driver.current_url))
     print(">>> Borrow success! (software ID: {})".format(software_id))
