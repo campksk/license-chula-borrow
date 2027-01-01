@@ -42,6 +42,9 @@ else:
         os.path.expanduser("~"), ".license-chula-borrow", "chrome_profile"
     )
 AUTH_WAIT_SECONDS = int(os.getenv("AUTH_WAIT_SECONDS", "600"))
+STAY_SIGNED_IN = os.getenv("STAY_SIGNED_IN", "manual").strip().lower()
+if STAY_SIGNED_IN not in ("yes", "no", "manual"):
+    raise ValueError("STAY_SIGNED_IN must be one of: yes, no, manual")
 RUN_FOREVER = "--loop" in sys.argv or os.getenv("RUN_FOREVER", "").lower() in ("1", "true", "yes")
 USERNAME = os.getenv("USERNAME")
 PASSWORD = os.getenv("PASSWORD")
@@ -193,6 +196,25 @@ def login(driver, wait):
     def returned_to_portal(d):
         return d.current_url.lower().startswith(LOGIN_URL.lower())
 
+    def stay_signed_in_prompt(d):
+        current_url = d.current_url.lower()
+        if "microsoft" not in current_url and "live.com" not in current_url:
+            return False
+
+        try:
+            page_text = d.find_element(By.TAG_NAME, "body").text.lower()
+            if "stay signed in" not in page_text:
+                return False
+
+            yes_button = d.find_elements(By.ID, "idSIButton9")
+            no_button = d.find_elements(By.ID, "idBtn_Back")
+            if yes_button and no_button:
+                if yes_button[0].is_displayed() and no_button[0].is_displayed():
+                    return True
+        except Exception:
+            pass
+        return False
+
     try:
         sso_step = wait.until(
             lambda d: visible_microsoft_password(d) or returned_to_portal(d)
@@ -223,7 +245,20 @@ def login(driver, wait):
             microsoft_submit.click()
 
         print(">>> 👤 Complete any Microsoft MFA / verification in the Chrome window.")
-        print(">>> Choose Stay signed in? manually when prompted.")
+
+        next_step = wait.until(
+            lambda d: stay_signed_in_prompt(d) or returned_to_portal(d)
+        )
+        if next_step is True and stay_signed_in_prompt(driver):
+            if STAY_SIGNED_IN == "manual":
+                print(">>> Choose Stay signed in? manually in the Chrome window.")
+            else:
+                button_id = "idSIButton9" if STAY_SIGNED_IN == "yes" else "idBtn_Back"
+                choice = WebDriverWait(driver, 20).until(
+                    EC.element_to_be_clickable((By.ID, button_id))
+                )
+                print(f">>> Microsoft Stay signed in? choice: {STAY_SIGNED_IN.upper()}")
+                choice.click()
 
         wait.until(returned_to_portal)
         driver.get(BORROW_URL)
