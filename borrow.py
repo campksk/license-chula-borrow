@@ -2,6 +2,9 @@ import time
 import json
 import platform
 import os
+import re
+import shutil
+import subprocess
 import sys
 from datetime import datetime, date, timedelta
 from dotenv import load_dotenv
@@ -42,6 +45,11 @@ else:
         os.path.expanduser("~"), ".license-chula-borrow", "chrome_profile"
     )
 AUTH_WAIT_SECONDS = int(os.getenv("AUTH_WAIT_SECONDS", "600"))
+CHROME_HEADLESS = os.getenv("CHROME_HEADLESS", "auto").strip().lower()
+if CHROME_HEADLESS not in ("auto", "yes", "no"):
+    raise ValueError("CHROME_HEADLESS must be one of: auto, yes, no")
+CHROME_BINARY = os.getenv("CHROME_BINARY")
+CHROMEDRIVER_PATH = os.getenv("CHROMEDRIVER_PATH")
 STAY_SIGNED_IN = os.getenv("STAY_SIGNED_IN", "yes").strip().lower()
 if STAY_SIGNED_IN not in ("yes", "no", "manual"):
     raise ValueError("STAY_SIGNED_IN must be one of: yes, no, manual")
@@ -106,13 +114,72 @@ def save_state(state):
         print(f"!!! ⚠️ Could not save state file: {e}")
 
 
+def _resolve_executable(configured_path, command_names, fallback_paths, label):
+    """Resolve a browser or driver executable without assuming one distro path."""
+    if configured_path:
+        resolved = shutil.which(configured_path) or configured_path
+        if os.path.isfile(resolved) and os.access(resolved, os.X_OK):
+            return os.path.abspath(resolved)
+        raise FileNotFoundError(
+            f"{label} configured by environment variable was not executable: {configured_path}"
+        )
+
+    for command in command_names:
+        resolved = shutil.which(command)
+        if resolved:
+            return os.path.abspath(resolved)
+
+    for candidate in fallback_paths:
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+
+    raise FileNotFoundError(
+        f"Could not find {label}. Set the corresponding environment variable "
+        "or install the executable using your OS package manager."
+    )
+
+
+def _get_binary_version(executable):
+    try:
+        result = subprocess.run(
+            [executable, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        return (result.stdout or result.stderr).strip()
+    except Exception as exc:
+        return f"unavailable ({exc})"
+
+
+def _major_version(version_text):
+    match = re.search(r"\b(\d+)\.", version_text)
+    return match.group(1) if match else None
+
+
 def get_driver():
     system_name = platform.system()
-    print(f">>> 🖥️ OS System: {system_name}")
+    machine = platform.machine()
+    print(f">>> 🖥️ OS System: {system_name} ({machine})")
+
+    if CHROME_HEADLESS == "auto":
+        headless = (
+            system_name != "Windows"
+            and not os.getenv("DISPLAY")
+            and not os.getenv("WAYLAND_DISPLAY")
+        )
+    else:
+        headless = CHROME_HEADLESS == "yes"
+
+    if headless:
+        print(">>> 🌐 Chrome mode: headless")
+        if system_name != "Windows" and not os.getenv("DISPLAY") and not os.getenv("WAYLAND_DISPLAY"):
+            print("!!! ⚠️ No graphical display detected. Microsoft MFA cannot be completed interactively in headless mode.")
+    else:
+        print(">>> 🌐 Chrome mode: visible")
 
     chrome_options = Options()
-    print(">>> 🌐 Chrome will run visibly for Microsoft SSO")
-
     os.makedirs(CHROME_PROFILE_DIR, exist_ok=True)
     chrome_options.add_argument(f"--user-data-dir={os.path.abspath(CHROME_PROFILE_DIR)}")
     chrome_options.add_argument("--profile-directory=Default")
@@ -120,27 +187,73 @@ def get_driver():
     chrome_options.add_argument("--disable-dev-shm-usage")
     chrome_options.add_argument("--disable-gpu")
     chrome_options.add_argument("--window-size=1280,900")
+    if headless:
+        chrome_options.add_argument("--headless")
 
     user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     chrome_options.add_argument(f"user-agent={user_agent}")
 
+    service_log = os.path.join(base_dir, "chromedriver.log")
+
+    if system_name == "Windows":
+        if CHROME_BINARY:
+            chrome_options.binary_location = CHROME_BINARY
+        from webdriver_manager.chrome import ChromeDriverManager
+        service = Service(ChromeDriverManager().install(), log_output=service_log)
+    else:
+        chrome_binary = _resolve_executable(
+            CHROME_BINARY,
+            ("chromium", "chromium-browser", "google-chrome", "google-chrome-stable"),
+            (
+                "/usr/bin/chromium",
+                "/usr/bin/chromium-browser",
+                "/usr/lib/chromium-browser/chromium-browser",
+                "/usr/bin/google-chrome",
+            ),
+            "Chromium / Chrome browser",
+        )
+        driver_binary = _resolve_executable(
+            CHROMEDRIVER_PATH,
+            ("chromedriver",),
+            (
+                "/usr/bin/chromedriver",
+                "/usr/lib/chromium-browser/chromedriver",
+            ),
+            "ChromeDriver",
+        )
+        chrome_options.binary_location = chrome_binary
+
+        browser_version = _get_binary_version(chrome_binary)
+        driver_version = _get_binary_version(driver_binary)
+        browser_major = _major_version(browser_version)
+        driver_major = _major_version(driver_version)
+
+        print(f">>> 🔎 Browser: {chrome_binary} ({browser_version})")
+        print(f">>> 🔎 Driver:  {driver_binary} ({driver_version})")
+
+        if browser_major and driver_major and browser_major != driver_major:
+            raise RuntimeError(
+                "Chromium and ChromeDriver major versions do not match "
+                f"(browser {browser_major}, driver {driver_major}). "
+                "Install matching chromium and chromium-driver packages."
+            )
+
+        service = Service(
+            driver_binary,
+            log_output=service_log,
+            service_args=["--verbose"],
+        )
+
     MAX_RETRIES = 3
     for attempt in range(1, MAX_RETRIES + 1):
         try:
-            if system_name == "Windows":
-                from webdriver_manager.chrome import ChromeDriverManager
-                service = Service(ChromeDriverManager().install())
-            else:
-                chrome_options.binary_location = "/usr/bin/chromium"
-                service = Service("/usr/bin/chromedriver")
-
-            driver = webdriver.Chrome(service=service, options=chrome_options)
-            return driver
-        except Exception as e:
-            print(f"!!! ⚠️ Driver start failed (attempt {attempt}/{MAX_RETRIES}): {e}")
+            return webdriver.Chrome(service=service, options=chrome_options)
+        except Exception as exc:
+            print(f"!!! ⚠️ Driver start failed (attempt {attempt}/{MAX_RETRIES}): {exc}")
             if attempt < MAX_RETRIES:
                 time.sleep(3)
             else:
+                print(f"!!! ChromeDriver diagnostic log: {service_log}")
                 raise
 
 
