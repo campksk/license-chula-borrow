@@ -1,4 +1,11 @@
 .env
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
 error_log.png
 error_log_*.png
 renew_state.json
