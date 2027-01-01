@@ -140,27 +140,52 @@ def get_driver():
 
 
 def login(driver, wait):
-    """Sign in through Microsoft SSO with a visible, persistent Chrome profile.
+    """Submit the portal's existing login form, then wait for Microsoft SSO.
 
-    The user completes password, MFA, and the Stay signed in prompt manually.
-    Authentication is considered complete only when the protected Borrow form
-    is available.
+    Portal credentials remain in .env and are submitted to the original
+    License Portal login page. Microsoft password, MFA, and the Stay signed
+    in choice are completed manually in the visible browser.
     """
-    print(">>> 🔐 Opening License Portal / Microsoft SSO...")
-    print(">>> 👤 Complete Microsoft sign-in in the Chrome window.")
+    if not USERNAME or not PASSWORD:
+        raise RuntimeError(
+            "USERNAME and PASSWORD must be set in .env for the existing portal login"
+        )
+
+    print(">>> 🔐 Opening the original License Portal login...")
+    driver.get(LOGIN_URL)
+
+    portal_wait = WebDriverWait(driver, 20)
+    username_input = portal_wait.until(
+        EC.presence_of_element_located((By.ID, "UserName"))
+    )
+    password_input = portal_wait.until(
+        EC.presence_of_element_located((By.ID, "Password"))
+    )
+
+    username_input.clear()
+    username_input.send_keys(USERNAME)
+    password_input.clear()
+    password_input.send_keys(PASSWORD)
+    driver.find_element(By.XPATH, "//button[@type='submit']").click()
+
+    print(">>> 🔐 Portal sign-in submitted; Microsoft SSO may open next.")
+    print(">>> 👤 Complete Microsoft password / MFA in the Chrome window.")
     print(">>> Choose Stay signed in? manually when prompted.")
 
-    driver.get(BORROW_URL)
     try:
-        wait.until(lambda d: len(d.find_elements(By.ID, "ProgramLicenseID")) > 0)
+        wait.until(lambda d: LOGIN_URL.lower() in d.current_url.lower())
+        driver.get(BORROW_URL)
+        wait.until(
+            EC.presence_of_element_located((By.ID, "ProgramLicenseID"))
+        )
     except Exception as exc:
         raise TimeoutError(
-            "Microsoft SSO was not completed or the Borrow page did not become "
-            f"available within {AUTH_WAIT_SECONDS} seconds. Current URL: "
-            f"{driver.current_url}"
+            "Microsoft SSO was not completed or the protected Borrow page "
+            f"did not become available within {AUTH_WAIT_SECONDS} seconds. "
+            f"Current URL: {driver.current_url}"
         ) from exc
 
-    print("    -> Microsoft SSO success; Borrow page is ready")
+    print("    -> Portal login and Microsoft SSO success; Borrow page is ready")
 
 
 def borrow_software(driver, wait, software_id, duration_day):
