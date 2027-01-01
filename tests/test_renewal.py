@@ -8,25 +8,25 @@ class RenewalDateTests(unittest.TestCase):
     def setUp(self):
         self.today = date(2027, 1, 1)
 
-    def test_renews_on_inclusive_expiry_date(self):
+    def test_renews_day_after_inclusive_expiry_date(self):
         self.assertEqual(
             calculate_next_renewal_date(self.today, 7, 0),
-            self.today + timedelta(days=6),
+            self.today + timedelta(days=7),
         )
 
-    def test_applies_renew_before_days(self):
+    def test_applies_early_renewal_days_before_next_day_start(self):
         self.assertEqual(
             calculate_next_renewal_date(self.today, 7, 2),
-            self.today + timedelta(days=4),
+            self.today + timedelta(days=5),
         )
 
-    def test_one_day_license_is_due_on_its_expiry_date(self):
+    def test_one_day_license_renews_next_day(self):
         self.assertEqual(
             calculate_next_renewal_date(self.today, 1, 0),
-            self.today,
+            self.today + timedelta(days=1),
         )
 
-    def test_early_renewal_can_be_due_today(self):
+    def test_large_renew_before_value_can_be_due_today(self):
         self.assertEqual(
             calculate_next_renewal_date(self.today, 7, 10),
             self.today,

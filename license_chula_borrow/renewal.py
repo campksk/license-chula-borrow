@@ -16,19 +16,19 @@ def calculate_next_renewal_date(
     duration_day: int,
     renew_before_day: int,
 ) -> date:
-    """Return the next renewal day for an inclusive borrow date range.
+    """Return the next renewal date after an inclusive borrow period.
 
-    The portal receives start=today and end=today + duration - 1. Renewal is
-    therefore due on that end date, adjusted by RENEW_BEFORE_DAY. The loop
-    checks only once per day, so a renewal date of today is safe and must not
-    be pushed later for one-day licenses or early-renew settings.
+    The portal receives start=today and end=today + duration - 1. With
+    RENEW_BEFORE_DAY=0, the next borrow starts the calendar day after that
+    inclusive expiry date. A positive value schedules renewal that many days
+    before this next-day renewal date.
     """
     if duration_day < 1:
         raise ValueError("duration_day must be greater than zero.")
     if renew_before_day < 0:
         raise ValueError("renew_before_day cannot be negative.")
 
-    days_until_renewal = max(duration_day - 1 - renew_before_day, 0)
+    days_until_renewal = max(duration_day - renew_before_day, 0)
     return today + timedelta(days=days_until_renewal)
 
 
@@ -114,12 +114,12 @@ def run_forever(settings: Settings) -> None:
     print(">>> Starting Auto-renew loop")
     if settings.renew_before_day > 0:
         print(
-            "    - Renew {} day(s) before the expiry date".format(
+            "    - Renew {} day(s) before the day-after-expiry renewal date".format(
                 settings.renew_before_day
             )
         )
     else:
-        print("    - Renew on the inclusive expiry date")
+        print("    - Renew on the day after the inclusive expiry date")
     for software_id, duration_day in settings.target_software_items:
         print("    - {}: {} day(s)".format(software_id, duration_day))
 

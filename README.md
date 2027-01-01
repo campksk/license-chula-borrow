@@ -26,7 +26,7 @@ Never commit .env, Chrome profile data, screenshots containing account informati
 
     python borrow.py --loop
 
-Auto-renew checks at midnight and retries failed items after RETRY_AFTER_HOUR. Its schedule is based on inclusive calendar dates: a seven-day borrow starts today and ends six calendar days later. RENEW_BEFORE_DAY=0 schedules the next renewal on that end date. A minimum one-day interval prevents one-day licenses from being submitted repeatedly in the same loop.
+Auto-renew checks at midnight and retries failed items after RETRY_AFTER_HOUR. Borrow dates are inclusive: a seven-day borrow starting January 1 ends January 7. With RENEW_BEFORE_DAY=0, the next borrow starts the following day, January 8. A positive RENEW_BEFORE_DAY schedules the next borrow that many days before this day-after-expiry date. For example, a value of 2 schedules it on January 6.
 
 The renewal state is stored in renew_state.json. If that file is invalid, the program backs it up and stops Auto-renew. Review the backup before restarting; it does not silently assume every license is due.
 
