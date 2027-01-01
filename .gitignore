@@ -3,3 +3,4 @@ error_log.png
 error_log_*.png
 renew_state.json
 chrome_profile/
+chromedriver.log
