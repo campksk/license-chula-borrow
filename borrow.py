@@ -218,8 +218,9 @@ def run_renewal_pass(due_items):
     pass_results = {}
     try:
         driver = get_driver()
-        wait = WebDriverWait(driver, AUTH_WAIT_SECONDS)
-        login(driver, wait)
+        login_wait = WebDriverWait(driver, AUTH_WAIT_SECONDS)
+        login(driver, login_wait)
+        wait = WebDriverWait(driver, 20)
 
         for software_id, duration_day in due_items:
             try:
