@@ -19,16 +19,16 @@ def calculate_next_renewal_date(
     """Return the next renewal day for an inclusive borrow date range.
 
     The portal receives start=today and end=today + duration - 1. Renewal is
-    therefore due on that end date, adjusted by RENEW_BEFORE_DAY. A one-day
-    minimum prevents a one-day license (or a large early-renew setting) from
-    causing an immediate repeated borrow in the same Auto-renew loop iteration.
+    therefore due on that end date, adjusted by RENEW_BEFORE_DAY. The loop
+    checks only once per day, so a renewal date of today is safe and must not
+    be pushed later for one-day licenses or early-renew settings.
     """
     if duration_day < 1:
         raise ValueError("duration_day must be greater than zero.")
     if renew_before_day < 0:
         raise ValueError("renew_before_day cannot be negative.")
 
-    days_until_renewal = max(duration_day - 1 - renew_before_day, 1)
+    days_until_renewal = max(duration_day - 1 - renew_before_day, 0)
     return today + timedelta(days=days_until_renewal)
 
 
